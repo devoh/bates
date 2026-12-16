@@ -1,0 +1,2 @@
+## Disable the BREAK menu so a single Ctrl-C stops the daemon.
++Bd
