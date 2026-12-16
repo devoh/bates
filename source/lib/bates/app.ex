@@ -494,7 +494,10 @@ defmodule Bates.App do
     command = invocation |> ProcessInvocation.compile() |> to_charlist()
     root = state.root |> Path.expand() |> to_charlist()
     env = build_env(invocation.environment, state.name)
-    opts = [:stdout, :stderr, cd: root, env: env]
+
+    # A service may be a wrapper that spawns the real server, so run it in
+    # its own process group and stop the whole group with it.
+    opts = [:stdout, :stderr, :kill_group, group: 0, cd: root, env: env]
 
     case :exec.run_link(command, opts) do
       {:ok, pid, os_pid} ->
