@@ -35,6 +35,11 @@ No custom DNS server. No dynamic resolution.
 | 443 | HTTPS (user-facing, all `.test` traffic) |
 | 80 | HTTP (redirects to HTTPS) |
 
+Caddy listens on all interfaces because macOS only lets unprivileged
+processes bind ports below 1024 on the wildcard address. The first route
+aborts any connection that doesn't come from loopback, so applications
+aren't reachable from the network.
+
 ## Caddy Lifecycle
 
 Bates generates a JSON config from the TOML configuration and pipes it

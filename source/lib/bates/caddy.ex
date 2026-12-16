@@ -231,7 +231,10 @@ defmodule Bates.Caddy do
 
   def generate_config do
     control_port = control_interface_port()
-    routes = service_routes(control_port) ++ [catch_all_route(control_port)]
+
+    routes =
+      [loopback_only_route(), control_route(control_port)] ++
+        service_routes(control_port) ++ [catch_all_route(control_port)]
 
     config = %{
       "admin" => %{
@@ -242,7 +245,7 @@ defmodule Bates.Caddy do
           "servers" => %{
             "bates" => %{
               "listen" => [":443", ":80"],
-              "routes" => [control_route(control_port) | routes],
+              "routes" => routes,
               "tls_connection_policies" => [
                 %{"match" => %{}, "default_sni" => "bates.test"}
               ]
@@ -260,6 +263,21 @@ defmodule Bates.Caddy do
     }
 
     Jason.encode!(config)
+  end
+
+  # macOS only lets unprivileged processes bind ports 80 and 443 on the
+  # wildcard address, so drop remote clients here rather than in `listen`.
+  defp loopback_only_route do
+    %{
+      "@id" => "route:loopback-only",
+      "match" => [
+        %{
+          "not" => [%{"remote_ip" => %{"ranges" => ["127.0.0.0/8", "::1"]}}]
+        }
+      ],
+      "handle" => [%{"handler" => "static_response", "abort" => true}],
+      "terminal" => true
+    }
   end
 
   defp control_route(control_port) do
