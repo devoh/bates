@@ -114,6 +114,15 @@ defmodule Bates.MixProject do
       esac
     done
 
+    # A second daemon would die on an Erlang node name clash before any
+    # Bates code runs, so ask epmd whether the name is already taken.
+    ERTS=$(cut -d' ' -f1 "$DIR/../releases/start_erl.data")
+    if "$DIR/../erts-$ERTS/bin/epmd" -names 2>/dev/null |
+      grep -q '^name batesd at '; then
+      echo "batesd: Bates is already running." >&2
+      exit 1
+    fi
+
     exec "$DIR/batesd-orig" start
     """
 
