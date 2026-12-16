@@ -15,6 +15,22 @@ defmodule Bates.CaddyTest do
       assert config["admin"]["listen"] == "localhost:2019"
     end
 
+    test "drops non-loopback clients before any other route" do
+      {:ok, config} = Jason.decode(Caddy.generate_config())
+      [route | _] = config["apps"]["http"]["servers"]["bates"]["routes"]
+
+      assert route["match"] == [
+               %{
+                 "not" => [
+                   %{"remote_ip" => %{"ranges" => ["127.0.0.0/8", "::1"]}}
+                 ]
+               }
+             ]
+
+      assert [%{"handler" => "static_response", "abort" => true}] =
+               route["handle"]
+    end
+
     test "includes bates.test control route" do
       {:ok, config} = Jason.decode(Caddy.generate_config())
       routes = config["apps"]["http"]["servers"]["bates"]["routes"]
