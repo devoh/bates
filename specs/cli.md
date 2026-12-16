@@ -298,6 +298,9 @@ If either check fails, `batesd` writes a diagnostic pointing at
 to fix prerequisites automatically. Caddy's local CA root certificate
 trust is set up during `bates setup`, not gated here.
 
+If another `batesd` is already running, `batesd` writes
+`batesd: Bates is already running.` to stderr and exits with code 1.
+
 A future proposal will install a launchd job via `bates setup` so
 `batesd` is system-supervised; until then users invoke it manually.
 
