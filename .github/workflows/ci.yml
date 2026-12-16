@@ -1,20 +1,30 @@
 name: CI
 
-on: push
+on:
+  push:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   test:
-    # Bates targets macOS, and the suite starts Caddy on ports 80 and 443.
-    runs-on: macos-latest
+    # Hosted macOS runners are often unavailable, so pushes run on Ubuntu.
+    # Start the workflow by hand to run it on macOS.
+    runs-on: >-
+      ${{ github.event_name == 'workflow_dispatch'
+      && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 20
     defaults:
       run:
         working-directory: source
     steps:
       - uses: actions/checkout@v7
+      # The suite starts Caddy, which listens on ports 80 and 443.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo sysctl net.ipv4.ip_unprivileged_port_start=80
+          echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
       - uses: erlef/setup-beam@v1
         with:
           version-file: .tool-versions
