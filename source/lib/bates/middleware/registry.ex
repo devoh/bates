@@ -3,7 +3,8 @@ defmodule Bates.Middleware.Registry do
     "asdf" => Bates.Middleware.Asdf,
     "direnv" => Bates.Middleware.Direnv,
     "hostname" => Bates.Middleware.Hostname,
-    "port" => Bates.Middleware.Port
+    "port" => Bates.Middleware.Port,
+    "shakapacker" => Bates.Middleware.Shakapacker
   }
 
   def lookup(name) when is_binary(name) do

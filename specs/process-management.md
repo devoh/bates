@@ -404,6 +404,26 @@ cascade) explicit at the call site.
 | `direnv` | Adds `eval "$(direnv export bash)"` to the prologue, loading the working directory's `.envrc` into the environment. |
 | `port` | Sets the `PORT` environment variable to the service's assigned port. Applied automatically for services with a hostname; users do not need to list it. |
 | `hostname` | Sets `HOST=<app>.test` in the service's environment and publishes the same value as a static export. Applied automatically when the service's hostname matches the application's primary hostname. |
+| `shakapacker` | Sets `SHAKAPACKER_DEV_SERVER_HOST=127.0.0.1` and `SHAKAPACKER_DEV_SERVER_PORT` to the service's assigned port, and exports both to dependents. Requires a `port` on the service. |
+
+The `shakapacker` middleware goes on the dev server, so applications
+don't compete for Shakapacker's default port. The web service picks up
+the assigned port through `depends_on`:
+
+```toml
+[myapp.services.web]
+command = "bin/rails server"
+hostname = true
+depends_on = ["shakapacker"]
+
+[myapp.services.shakapacker]
+command = "bin/shakapacker-dev-server"
+port = "auto"
+middleware = ["shakapacker"]
+```
+
+With `direnv`, leave both variables out of the application's `.envrc`,
+which is loaded later and would override them.
 
 ## Addons
 
