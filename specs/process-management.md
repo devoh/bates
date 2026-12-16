@@ -591,6 +591,9 @@ OS processes require:
 - Linked execution (Bates is notified on exit).
 - stdout/stderr capture.
 - Signal-based stop (graceful shutdown).
+- Their own process group, which is killed when the process exits, so
+  children started by a wrapper script (e.g., the webpack process behind
+  `bin/shakapacker-dev-server`) don't outlive the service.
 - Working directory configuration (from the application's `root`).
 
 ## Readiness

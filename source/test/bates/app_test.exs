@@ -25,6 +25,22 @@ defmodule Bates.AppTest do
      ]}
   end
 
+  defp wait_for_pid(path, attempts \\ 50) do
+    case File.read(path) do
+      {:ok, contents} when contents != "" ->
+        String.trim(contents)
+
+      _ when attempts > 0 ->
+        Process.sleep(50)
+        wait_for_pid(path, attempts - 1)
+    end
+  end
+
+  defp os_process_alive?(pid) do
+    {_, status} = System.cmd("kill", ["-0", pid], stderr_to_stdout: true)
+    status == 0
+  end
+
   test "status is 'starting' immediately after up/1" do
     config = single_service_config()
     start_supervised!({App, config})
@@ -86,6 +102,32 @@ defmodule Bates.AppTest do
     :ok = App.down("testapp")
 
     assert App.status("testapp") == "down"
+  end
+
+  test "down stops the children a service leaves running" do
+    pid_file =
+      Path.join(
+        System.tmp_dir!(),
+        "bates-child-#{System.unique_integer([:positive])}"
+      )
+
+    on_exit(fn -> File.rm(pid_file) end)
+
+    # `sh` stays the parent because `wait` follows the backgrounded child,
+    # like a wrapper script that spawns the real server.
+    command = "sh -c 'sleep 999 & echo $! > #{pid_file}; wait'"
+    start_supervised!({App, single_service_config(command: command)})
+    :ok = App.up("testapp")
+
+    child = wait_for_pid(pid_file)
+    assert os_process_alive?(child)
+
+    :ok = App.down("testapp")
+    Process.sleep(500)
+
+    alive? = os_process_alive?(child)
+    if alive?, do: System.cmd("kill", [child])
+    refute alive?
   end
 
   test "PubSub broadcasts fire for each transition" do
