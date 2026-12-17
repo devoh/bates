@@ -194,6 +194,12 @@ becomes `up`, the next layer becomes eligible and starts. The named
 service is the last to enter `starting` (only after every transitive
 dependency is `up`).
 
+**One start per request.** A service that exits or is stopped during
+startup isn't started again as other services become ready, only by
+another start. A service without a port that exits cleanly (a
+migration, say) counts as satisfied for its dependents. Any other exit
+leaves the services waiting on it `down`.
+
 **The paused flag.** Per-application, Bates tracks a boolean
 `paused` flag held in the application GenServer's state (not
 persisted to disk). Any user-initiated stop (`App.down/1` or
