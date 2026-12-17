@@ -107,8 +107,7 @@ defmodule Bates.App do
            exit_status: nil,
            exports: %{},
            log_buffer: :queue.new(),
-           log_count: 0,
-           closure: nil
+           log_count: 0
          }}
       end)
 
@@ -120,6 +119,7 @@ defmodule Bates.App do
        graph:
          DependencyGraph.new(Map.new(services, &{&1.name, &1.depends_on})),
        pids: %{},
+       pending: MapSet.new(),
        exports_broadcast: false,
        addons_broadcast: false,
        paused: false
@@ -133,7 +133,7 @@ defmodule Bates.App do
 
     new_state =
       state
-      |> start_eligible(closure)
+      |> request_start(closure)
       |> maybe_broadcast_addons_settled()
       |> maybe_broadcast_exports_settled()
 
@@ -152,7 +152,7 @@ defmodule Bates.App do
 
         new_state =
           state
-          |> start_eligible(closure)
+          |> request_start(closure)
           |> maybe_broadcast_addons_settled()
           |> maybe_broadcast_exports_settled()
 
@@ -167,7 +167,7 @@ defmodule Bates.App do
 
     new_state =
       state
-      |> start_eligible(closure)
+      |> request_start(closure)
       |> maybe_broadcast_addons_settled()
 
     {:reply, :ok, new_state}
@@ -200,7 +200,8 @@ defmodule Bates.App do
 
     new_state = %{
       new_state
-      | exports_broadcast: false,
+      | pending: MapSet.new(),
+        exports_broadcast: false,
         addons_broadcast: false,
         paused: true
     }
@@ -241,7 +242,7 @@ defmodule Bates.App do
           |> Enum.map(&%{service: &1, status: "down"})
 
         new_state = %{
-          new_state
+          cancel_start(new_state, service_name)
           | exports_broadcast: false,
             addons_broadcast: false,
             paused: true
@@ -316,11 +317,9 @@ defmodule Bates.App do
             broadcast_service(state.name, service_name, {:status, "up"})
             broadcast_app(state.name, {:status, derive_status(new_state)})
 
-            closure = new_svc.closure || MapSet.new()
-
             new_state =
               new_state
-              |> start_eligible(closure)
+              |> start_eligible()
               |> maybe_broadcast_addons_settled()
               |> maybe_broadcast_exports_settled()
 
@@ -340,12 +339,12 @@ defmodule Bates.App do
                   ready: false,
                   started_at: nil,
                   exit_status: :timeout,
-                  exports: %{},
-                  closure: nil
+                  exports: %{}
               }
 
               new_state = %{state | pids: new_pids}
               new_state = put_in(new_state, [:services, service_name], new_svc)
+              new_state = cancel_start(new_state, service_name)
 
               broadcast_service(
                 state.name,
@@ -411,7 +410,7 @@ defmodule Bates.App do
       service_name ->
         svc = Map.fetch!(state.services, service_name)
         new_pids = Map.delete(state.pids, exit_pid)
-        new_svc = %{svc | pid: nil, exports: %{}, closure: nil}
+        new_svc = %{svc | pid: nil, exports: %{}}
 
         {new_svc, broadcast_msg} =
           if svc.exit_status == :timeout do
@@ -432,6 +431,11 @@ defmodule Bates.App do
         new_state = %{state | pids: new_pids}
         new_state = put_in(new_state, [:services, service_name], new_svc)
 
+        new_state =
+          if finished?(new_svc),
+            do: new_state,
+            else: cancel_start(new_state, service_name)
+
         if broadcast_msg do
           broadcast_service(state.name, service_name, broadcast_msg)
           broadcast_app(state.name, {:status, derive_status(new_state)})
@@ -448,39 +452,53 @@ defmodule Bates.App do
 
   # Helpers
 
-  defp start_eligible(state, closure) do
-    state.services
-    |> Enum.filter(fn {service_name, _} ->
-      MapSet.member?(closure, service_name)
-    end)
-    |> Enum.reduce(state, fn {service_name, _}, acc ->
+  # `pending` holds the services asked to start that haven't been started
+  # yet. Each leaves it as it starts, so one that exits isn't started
+  # again until it's asked for again.
+  defp request_start(state, service_names) do
+    stopped =
+      MapSet.filter(service_names, &(state.services[&1].pid == nil))
+
+    start_eligible(%{state | pending: MapSet.union(state.pending, stopped)})
+  end
+
+  # Forgets a service that stopped, and those waiting on it.
+  defp cancel_start(state, service_name) do
+    blocked = DependencyGraph.dependents(state.graph, service_name)
+    %{state | pending: MapSet.difference(state.pending, blocked)}
+  end
+
+  defp start_eligible(state) do
+    Enum.reduce(state.pending, state, fn service_name, acc ->
       service_state = Map.fetch!(acc.services, service_name)
 
-      if eligible_to_start?(service_state, acc.services) do
-        # Persist the closure on the service so the readiness handler
-        # knows which cohort to keep cascading within.
-        service_state = %{service_state | closure: closure}
-        start_service(acc, service_name, service_state)
+      if eligible_to_start?(service_state, acc) do
+        start_service(
+          %{acc | pending: MapSet.delete(acc.pending, service_name)},
+          service_name,
+          service_state
+        )
       else
         acc
       end
     end)
   end
 
-  defp eligible_to_start?(%{pid: pid}, _services) when not is_nil(pid),
+  defp eligible_to_start?(%{pid: pid}, _state) when not is_nil(pid),
     do: false
 
-  defp eligible_to_start?(
-         %{config: %Service{depends_on: depends_on}},
-         services
-       ) do
-    Enum.all?(depends_on, fn dependency_name ->
-      case Map.get(services, dependency_name) do
-        nil -> false
-        dependency_state -> service_status_name(dependency_state) == "up"
-      end
+  defp eligible_to_start?(%{config: %Service{depends_on: depends_on}}, state) do
+    Enum.all?(depends_on, fn name ->
+      dependency = Map.fetch!(state.services, name)
+
+      service_status_name(dependency) == "up" or
+        (finished?(dependency) and not MapSet.member?(state.pending, name))
     end)
   end
+
+  # A portless service that exited cleanly did its job, like a migration.
+  defp finished?(%{exit_status: :normal, assigned_port: nil}), do: true
+  defp finished?(_service_state), do: false
 
   defp start_service(state, service_name, service_state) do
     config = service_state.config
@@ -575,8 +593,7 @@ defmodule Bates.App do
         started_at: nil,
         exit_status: nil,
         assigned_port: nil,
-        exports: %{},
-        closure: nil
+        exports: %{}
     }
 
     new_pids = Map.delete(state.pids, pid)

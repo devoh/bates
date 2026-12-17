@@ -280,6 +280,114 @@ defmodule Bates.AppTest do
     end
   end
 
+  describe "startup" do
+    @describetag :tmp_dir
+
+    defp start_startup_app(services) do
+      services =
+        for {name, command, depends_on, middleware} <- services do
+          %Service{
+            name: name,
+            command: command,
+            port: nil,
+            hostname: if(middleware != [], do: "#{name}.startup.test"),
+            middleware: middleware,
+            depends_on: depends_on
+          }
+        end
+
+      start_supervised!({App, {"startup", ".", services}})
+    end
+
+    defp await_service(service, status) do
+      assert_eventually(fn ->
+        App.service_status("startup", service) == status
+      end)
+    end
+
+    @server "elixir test/support/test_server.ex"
+
+    for code <- [0, 1] do
+      test "runs a service that exits with #{code} only once",
+           %{tmp_dir: tmp_dir} do
+        runs = Path.join(tmp_dir, "runs")
+        command = "sh -c 'echo run >> #{runs}; exit #{unquote(code)}'"
+
+        start_startup_app([
+          {"job", command, [], []},
+          {"web", @server, [], ["port"]}
+        ])
+
+        :ok = App.up("startup")
+        await_service("web", "up")
+        Process.sleep(200)
+
+        assert File.read!(runs) == "run\n"
+      end
+    end
+
+    test "a finished dependency doesn't block its dependents" do
+      start_startup_app([
+        {"job", "true", [], []},
+        {"redis", @server, [], ["port"]},
+        {"web", @server, ["job", "redis"], ["port"]}
+      ])
+
+      :ok = App.up("startup")
+      await_service("web", "up")
+    end
+
+    test "dependents wait for a finished dependency to run again" do
+      start_startup_app([
+        {"db", @server, [], ["port"]},
+        {"job", "true", ["db"], []},
+        {"web", @server, ["job"], ["port"]}
+      ])
+
+      :ok = App.up("startup")
+      await_service("web", "up")
+      :ok = App.down("startup")
+      :ok = App.up("startup")
+
+      assert App.service_status("startup", "db") == "starting"
+      assert App.service_status("startup", "web") == "down"
+      await_service("web", "up")
+    end
+
+    test "doesn't restart a service stopped while others are starting" do
+      start_startup_app([
+        {"web", @server, [], ["port"]},
+        {"worker", "sleep 999", [], []}
+      ])
+
+      :ok = App.up("startup")
+      assert App.service_status("startup", "web") == "starting"
+      {:ok, []} = App.down("startup", "worker")
+      await_service("web", "up")
+
+      assert App.service_status("startup", "worker") == "down"
+    end
+
+    test "starting a crashed dependency alone leaves its dependents down",
+         %{tmp_dir: tmp_dir} do
+      flag = Path.join(tmp_dir, "flag")
+
+      start_startup_app([
+        {"db", "sh -c '[ -f #{flag} ] || exit 1; exec #{@server}'", [],
+         ["port"]},
+        {"web", @server, ["db"], ["port"]}
+      ])
+
+      :ok = App.up("startup")
+      await_service("db", "crashed")
+      File.write!(flag, "")
+      :ok = App.up("startup", "db")
+      await_service("db", "up")
+
+      assert App.service_status("startup", "web") == "down"
+    end
+  end
+
   describe "depends_on" do
     setup do
       Phoenix.PubSub.subscribe(Bates.PubSub, "service:testapp:web")
