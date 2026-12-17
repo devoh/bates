@@ -340,13 +340,15 @@ envelope with one entry in `services`.
 `lines` is optional; when present, each service's list is trimmed to
 its last `N` lines.
 
-### Content Negotiation
+### Shared Hostname
 
-The dashboard and API share the same hostname. Routing between them:
+The dashboard and API share the same hostname and are separated by path,
+not by content negotiation: `/` is the dashboard, and the API endpoints
+above always return JSON, including to browsers.
 
-- Browser requests (`Accept: text/html`) get the dashboard.
-- JSON requests (`Accept: application/json`) or explicit `.json` paths get
-  the API.
+The API is only served on the control host. The same paths on an
+application's hostname belong to the application, so they redirect to its
+loading page like any other path.
 
 ## How It Connects
 
@@ -355,7 +357,7 @@ All application routes use the control interface as a fallback upstream —
 when an app isn't listening, Caddy's connection is refused and the request
 lands here instead. See [Routing](routing.md).
 
-An `AppRedirect` plug in the browser pipeline intercepts app-domain
+An `AppRedirect` plug in every router pipeline intercepts app-domain
 requests (any `.test` hostname other than `bates.test`) and redirects
 them to the loading page on the control host. The plug uses a
 hostname-to-application lookup to resolve arbitrary hostnames (e.g.,

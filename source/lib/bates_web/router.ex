@@ -2,6 +2,7 @@ defmodule BatesWeb.Router do
   use BatesWeb, :router
 
   pipeline :api do
+    plug BatesWeb.Plugs.AppRedirect
     plug :accepts, ["json"]
   end
 
