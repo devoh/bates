@@ -86,9 +86,13 @@ defmodule Bates.ConfigTest do
   end
 
   describe "applications/0" do
+    setup do
+      original = Application.get_env(:bates, :config_path)
+      on_exit(fn -> Application.put_env(:bates, :config_path, original) end)
+    end
+
     test "reads the configured `:config_path` from the application env" do
       Application.put_env(:bates, :config_path, "test/fixtures/config.toml")
-      on_exit(fn -> Application.delete_env(:bates, :config_path) end)
 
       [{name, _root, _services}] = Config.applications()
 
