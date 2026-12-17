@@ -33,6 +33,20 @@ defmodule BatesWeb.ProcessControllerTest do
     assert root == File.cwd!()
   end
 
+  test "API paths on an app domain redirect to the loading page",
+       %{conn: conn} do
+    start_app(single_service_config())
+    conn = %{conn | host: "testapp.test"}
+    loading_url = "https://bates.test/loading/testapp/testapp"
+
+    assert conn |> get("/status") |> redirected_to() == loading_url
+
+    assert conn |> post("/processes/testapp/start") |> redirected_to() ==
+             loading_url
+
+    assert App.status("testapp") == "down"
+  end
+
   test "restart returns up after stopping and starting", %{conn: conn} do
     config = single_service_config()
     start_app(config)
