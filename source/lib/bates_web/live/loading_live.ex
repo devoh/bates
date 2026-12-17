@@ -43,58 +43,24 @@ defmodule BatesWeb.LoadingLive do
     end
 
     hostname = service_hostname(services, service_name) || "#{app_name}.test"
-    status = safe_status(app_name)
 
     socket =
       socket
       |> assign(:app_name, app_name)
       |> assign(:service_name, service_name)
       |> assign(:hostname, hostname)
-      |> assign(:status, status)
-      |> assign(:services, services)
-      |> assign(:error_details, nil)
 
-    if status == "up" do
-      {:ok, replace_navigate(socket, "https://#{hostname}")}
-    else
-      {:ok, socket}
-    end
+    {:ok, refresh(socket)}
   end
 
   @impl true
-  def handle_info({:status, "up"}, socket) do
-    case safe_status(socket.assigns.app_name) do
-      "up" ->
-        {:noreply,
-         replace_navigate(socket, "https://#{socket.assigns.hostname}")}
-
-      _ ->
-        {:noreply, refresh_services(socket)}
-    end
+  def handle_info({:status, _status}, socket) do
+    {:noreply, refresh(socket)}
   end
 
   @impl true
-  def handle_info({:status, "crashed", details}, socket) do
-    {:noreply,
-     socket
-     |> assign(status: "crashed", error_details: details)
-     |> refresh_services()}
-  end
-
-  @impl true
-  def handle_info({:status, "crashed"}, socket) do
-    {:noreply,
-     socket
-     |> assign(:status, "crashed")
-     |> refresh_services()}
-  end
-
-  @impl true
-  def handle_info({:status, status}, socket) do
-    {:noreply,
-     socket
-     |> assign(:status, status)
-     |> refresh_services()}
+  def handle_info({:status, _status, _details}, socket) do
+    {:noreply, refresh(socket)}
   end
 
   @impl true
@@ -122,9 +88,9 @@ defmodule BatesWeb.LoadingLive do
           <%= if @status == "crashed" do %>
             <h1 class="bates-loading__title bates-loading__title--error">{@app_name} crashed</h1>
 
-            <%= if @error_details && @error_details != "" do %>
-              <pre class="bates-loading__detail">{@error_details}</pre>
-            <% end %>
+            <p :if={@crash.reason}>{@crash.reason}</p>
+
+            <pre :if={@crash.output != ""} class="bates-loading__detail">{@crash.output}</pre>
           <% else %>
             <h1 class="bates-loading__title">Starting {@app_name}…</h1>
 
@@ -154,10 +120,33 @@ defmodule BatesWeb.LoadingLive do
     end
   end
 
-  defp refresh_services(socket) do
+  # Reads everything from the app rather than from broadcast payloads, so
+  # events missed before the WebSocket connected are still reflected.
+  defp refresh(socket) do
     %{app_name: app_name, service_name: service_name} = socket.assigns
-    assign(socket, :services, ServiceList.fetch(app_name, service_name))
+    snapshot = safe_snapshot(app_name)
+
+    socket =
+      socket
+      |> assign(:status, snapshot.status)
+      |> assign(:services, ServiceList.fetch(app_name, service_name))
+      |> assign(:crash, crash(app_name, snapshot))
+
+    if snapshot.status == "up" do
+      replace_navigate(socket, "https://#{socket.assigns.hostname}")
+    else
+      socket
+    end
   end
+
+  # The snapshot only carries the last few log lines; the page has room
+  # for all of them.
+  defp crash(app_name, %{reason: reason, logs: %{service: service}}) do
+    {:ok, [%{lines: lines}]} = App.logs(app_name, service: service)
+    %{reason: reason, output: Enum.join(lines, "\n")}
+  end
+
+  defp crash(_app_name, _snapshot), do: %{reason: nil, output: ""}
 
   defp safe_up(app_name) do
     App.up(app_name)
@@ -165,10 +154,10 @@ defmodule BatesWeb.LoadingLive do
     :exit, _ -> :ok
   end
 
-  defp safe_status(app_name) do
-    App.status(app_name)
+  defp safe_snapshot(app_name) do
+    App.snapshot(app_name)
   catch
-    :exit, _ -> "unknown"
+    :exit, _ -> %{status: "unknown"}
   end
 
   defp service_hostname(services, service_name) do
