@@ -56,6 +56,11 @@ defmodule Bates.Addons.PostgresqlTest do
       assert Enum.all?(result.prologue, &String.contains?(&1, "$PGDATA"))
     end
 
+    test "stops postgres with `SIGINT` for a fast shutdown",
+         %{invocation: invocation, context: context} do
+      assert Postgresql.apply(invocation, context).stop_signal == "INT"
+    end
+
     test "sets PGDATA, PGHOST, and PGPORT in the environment",
          %{invocation: invocation, context: context} do
       result = Postgresql.apply(invocation, context)

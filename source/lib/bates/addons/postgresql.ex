@@ -23,6 +23,9 @@ defmodule Bates.Addons.Postgresql do
     |> add_prologue()
     |> put_environment(pgdata, port)
     |> add_exports(port)
+    # Fast shutdown: unlike smart (`SIGTERM`), it doesn't wait for idle
+    # clients to disconnect before checkpointing.
+    |> Map.put(:stop_signal, "INT")
   end
 
   defp add_prologue(%ProcessInvocation{prologue: prologue} = invocation) do

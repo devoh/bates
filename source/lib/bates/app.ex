@@ -533,6 +533,13 @@ defmodule Bates.App do
       env: env
     ]
 
+    # erlexec runs the kill command instead of sending `SIGTERM`, still
+    # escalating to `SIGKILL` after the grace period.
+    opts =
+      if signal = invocation.stop_signal,
+        do: [{:kill, ~c"kill -#{signal} $CHILD_PID"} | opts],
+        else: opts
+
     case :exec.run_link(command, opts) do
       {:ok, pid, os_pid} ->
         new_svc = %{
