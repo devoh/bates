@@ -187,6 +187,10 @@ defmodule Bates.App do
 
   @impl GenServer
   def handle_call(:down, _from, state) do
+    # Waiting services go down first, so the stops broadcast an app that's
+    # winding down rather than one still starting.
+    state = %{state | pending: MapSet.new()}
+
     new_state =
       state.graph
       |> DependencyGraph.stop_order()
@@ -202,8 +206,7 @@ defmodule Bates.App do
 
     new_state = %{
       new_state
-      | pending: MapSet.new(),
-        exports_broadcast: false,
+      | exports_broadcast: false,
         addons_broadcast: false,
         paused: true
     }
@@ -225,6 +228,9 @@ defmodule Bates.App do
           |> DependencyGraph.stop_order()
           |> Enum.filter(&MapSet.member?(closure, &1))
 
+        # As in `down/1`, waiting dependents go down before the stops.
+        state = cancel_start(state, service_name)
+
         {new_state, stopped} =
           Enum.reduce(ordered, {state, []}, fn name, {acc, acc_stopped} ->
             svc = Map.fetch!(acc.services, name)
@@ -244,7 +250,7 @@ defmodule Bates.App do
           |> Enum.map(&%{service: &1, status: "down"})
 
         new_state = %{
-          cancel_start(new_state, service_name)
+          new_state
           | exports_broadcast: false,
             addons_broadcast: false,
             paused: true
@@ -268,7 +274,7 @@ defmodule Bates.App do
   def handle_call({:service_status, service_name}, _from, state) do
     case Map.get(state.services, service_name) do
       nil -> {:reply, "unknown", state}
-      service_state -> {:reply, service_status_name(service_state), state}
+      service_state -> {:reply, status_of(state, service_state), state}
     end
   end
 
@@ -279,7 +285,7 @@ defmodule Bates.App do
         %{
           name: svc.config.name,
           hostname: svc.config.hostname,
-          status: service_status_name(svc),
+          status: status_of(state, svc),
           port: svc.assigned_port,
           depends_on: svc.config.depends_on
         }
@@ -461,7 +467,14 @@ defmodule Bates.App do
     stopped =
       MapSet.filter(service_names, &(state.services[&1].pid == nil))
 
-    start_eligible(%{state | pending: MapSet.union(state.pending, stopped)})
+    new_state =
+      start_eligible(%{state | pending: MapSet.union(state.pending, stopped)})
+
+    # Starts broadcast for themselves; one left waiting needs announcing.
+    if MapSet.size(new_state.pending) > 0,
+      do: broadcast_app(state.name, {:status, derive_status(new_state)})
+
+    new_state
   end
 
   # Forgets a service that stopped, and those waiting on it.
@@ -630,13 +643,13 @@ defmodule Bates.App do
 
   defp derive_status(state) do
     statuses =
-      Enum.map(state.services, fn {_name, svc} -> service_status_name(svc) end)
+      Enum.map(state.services, fn {_name, svc} -> status_of(state, svc) end)
 
     cond do
       Enum.all?(statuses, &(&1 == "up")) -> "up"
       Enum.all?(statuses, &(&1 == "down")) -> "down"
       Enum.any?(statuses, &(&1 == "crashed")) -> "crashed"
-      Enum.all?(statuses, &(&1 in ["starting", "up"])) -> "starting"
+      Enum.all?(statuses, &(&1 in ["waiting", "starting", "up"])) -> "starting"
       true -> "partial"
     end
   end
@@ -770,14 +783,14 @@ defmodule Bates.App do
     statuses =
       state
       |> addon_states()
-      |> Enum.map(&service_status_name/1)
+      |> Enum.map(&status_of(state, &1))
 
     cond do
       statuses == [] -> "up"
       Enum.all?(statuses, &(&1 == "up")) -> "up"
       Enum.all?(statuses, &(&1 == "down")) -> "down"
       Enum.any?(statuses, &(&1 == "crashed")) -> "crashed"
-      Enum.all?(statuses, &(&1 in ["starting", "up"])) -> "starting"
+      Enum.all?(statuses, &(&1 in ["waiting", "starting", "up"])) -> "starting"
       true -> "partial"
     end
   end
@@ -810,6 +823,13 @@ defmodule Bates.App do
   defp describe_exit({:signal, signal}), do: "was killed by signal #{signal}"
   defp describe_exit(:timeout), do: "did not become ready in time"
   defp describe_exit(_), do: "crashed"
+
+  # A service asked to start that's blocked on its dependencies is waiting.
+  defp status_of(state, svc) do
+    if MapSet.member?(state.pending, svc.config.name),
+      do: "waiting",
+      else: service_status_name(svc)
+  end
 
   defp service_status_name(%{pid: pid, ready: true}) when not is_nil(pid),
     do: "up"

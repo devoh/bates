@@ -40,7 +40,7 @@ defmodule BatesWeb.LoadingLiveTest do
     {:ok, view, _html} = conn |> request_page() |> live()
 
     assert has_status?(view, "db", "starting")
-    assert has_status?(view, "web", "down")
+    assert has_status?(view, "web", "waiting")
 
     assert_eventually(fn -> has_status?(view, "db", "up") end)
 

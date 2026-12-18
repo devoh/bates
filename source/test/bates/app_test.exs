@@ -350,7 +350,7 @@ defmodule Bates.AppTest do
       :ok = App.up("startup")
 
       assert App.service_status("startup", "db") == "starting"
-      assert App.service_status("startup", "web") == "down"
+      assert App.service_status("startup", "web") == "waiting"
       await_service("web", "up")
     end
 
@@ -434,13 +434,43 @@ defmodule Bates.AppTest do
        ]}
     end
 
-    test "dependent stays down while dependency is starting" do
+    test "dependent waits while dependency is starting" do
       config = multi_service_with_deps_config(vite_command: "sleep 999")
       start_supervised!({App, config})
       :ok = App.up("testapp")
 
       assert App.service_status("testapp", "vite") == "starting"
+      assert App.service_status("testapp", "web") == "waiting"
+      assert App.status("testapp") == "starting"
+
+      assert %{name: "web", status: "waiting"} in Enum.map(
+               App.services("testapp"),
+               &Map.take(&1, [:name, :status])
+             )
+    end
+
+    test "down/1 while a dependent waits reports the app down" do
+      config = multi_service_with_deps_config(vite_command: "sleep 999")
+      start_supervised!({App, config})
+      Phoenix.PubSub.subscribe(Bates.PubSub, "app:testapp")
+      :ok = App.up("testapp")
+
+      :ok = App.down("testapp")
+
       assert App.service_status("testapp", "web") == "down"
+      assert App.status("testapp") == "down"
+      assert_receive {:status, "down"}
+    end
+
+    test "down/2 of a waiting dependent leaves the dependency starting" do
+      config = multi_service_with_deps_config(vite_command: "sleep 999")
+      start_supervised!({App, config})
+      :ok = App.up("testapp")
+
+      {:ok, []} = App.down("testapp", "web")
+
+      assert App.service_status("testapp", "web") == "down"
+      assert App.service_status("testapp", "vite") == "starting"
     end
 
     test "dependent transitions to starting once dependency reaches up" do
@@ -1290,10 +1320,10 @@ defmodule Bates.AppTest do
 
       :ok = App.up("testapp", "worker")
 
-      # Vite is the deepest dep; it gets started first. Web won't enter
-      # `starting` until vite is `up`.
+      # Vite is the deepest dep; it gets started first. Web waits, and
+      # won't enter `starting` until vite is `up`.
       assert App.service_status("testapp", "vite") in ["starting", "up"]
-      assert App.service_status("testapp", "web") == "down"
+      assert App.service_status("testapp", "web") == "waiting"
 
       assert_eventually(fn ->
         App.service_status("testapp", "vite") == "up"
