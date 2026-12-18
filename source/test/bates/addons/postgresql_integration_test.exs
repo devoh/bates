@@ -109,6 +109,78 @@ defmodule Bates.Addons.PostgresqlIntegrationTest do
     :ok = App.down("integration")
   end
 
+  test "shuts postgres down cleanly while a client is still connected",
+       %{root: root, pgdata: pgdata, postgres_path: postgres_path} do
+    config =
+      {"integration", root,
+       [
+         %Service{
+           name: "postgresql",
+           command:
+             String.replace_prefix(
+               Bates.Addons.Postgresql.definition().command,
+               "postgres",
+               postgres_path
+             ),
+           port: :auto,
+           hostname: nil,
+           middleware: ["port", "postgresql"],
+           depends_on: []
+         }
+       ]}
+
+    start_supervised!({App, config})
+    :ok = App.up("integration")
+
+    assert_eventually(
+      fn -> App.service_status("integration", "postgresql") == "up" end,
+      100
+    )
+
+    [postgres_service] = App.services("integration")
+
+    # An idle session holds off a smart (`SIGTERM`) shutdown until the
+    # grace period ends and `SIGKILL` leaves the cluster needing recovery.
+    psql =
+      Port.open({:spawn_executable, resolve_binary!("psql")}, [
+        :binary,
+        :exit_status,
+        args: [
+          "-h",
+          "127.0.0.1",
+          "-p",
+          to_string(postgres_service.port),
+          "-d",
+          "postgres"
+        ]
+      ])
+
+    assert_eventually(fn -> backend_count(postgres_service.port) > 1 end, 100)
+
+    :ok = App.down("integration")
+
+    {output, 0} = System.cmd(resolve_binary!("pg_controldata"), [pgdata])
+    assert output =~ ~r/Database cluster state:\s+shut down\n/
+
+    if Port.info(psql), do: Port.close(psql)
+  end
+
+  defp backend_count(port) do
+    {output, 0} =
+      System.cmd(resolve_binary!("psql"), [
+        "-h",
+        "127.0.0.1",
+        "-p",
+        to_string(port),
+        "-d",
+        "postgres",
+        "-tAc",
+        "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'"
+      ])
+
+    output |> String.trim() |> String.to_integer()
+  end
+
   # macOS' default `System.tmp_dir!/0` lives under
   # `/var/folders/<...>/T`, which produces a Unix-domain socket path
   # that exceeds the 103-byte sun_path limit. `/tmp` is short enough.
