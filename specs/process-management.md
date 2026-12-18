@@ -123,18 +123,22 @@ BIN_PATH = "$HOME/bin"
 
 ## Service Lifecycle
 
-Each service has four states:
+Each service has five states:
 
 | State | Meaning |
 |-------|---------|
 | **down** | Registered but not running. No OS process exists. |
+| **waiting** | Asked to start, but blocked until every service in `depends_on` is `up`. No OS process exists yet. |
 | **starting** | OS process spawned but not yet accepting connections. TCP readiness polling is in progress. |
 | **up** | Running and ready. The OS process is alive and accepting TCP connections on its assigned port. |
 | **crashed** | The OS process exited with a non-zero status, or the readiness check timed out. |
 
 Transitions:
 
-- `down` → `starting`: The `up` command spawns the OS process once every service in `depends_on` is `up`.
+- `down` → `starting`: The `up` command spawns the OS process when every service in `depends_on` is already `up`.
+- `down` → `waiting`: The `up` command finds a service in `depends_on` that isn't `up` yet.
+- `waiting` → `starting`: The last service in `depends_on` becomes `up`.
+- `waiting` → `down`: A dependency crashes or stops, or the `down` command stops the service.
 - `starting` → `up`: The TCP readiness check succeeds (port accepts connections).
 - `starting` → `crashed`: The readiness check times out (60 seconds) or the OS process exits during startup.
 - `starting` → `down`: The `down` command stops the OS process during startup.
@@ -158,6 +162,7 @@ An application's status is derived from its services:
 | All services up | **up** |
 | All services down | **down** |
 | Any service crashed | **crashed** |
+| All services waiting, starting, or up | **starting** |
 | Otherwise | **partial** |
 
 Starting an app walks the service dependency graph: services with no
@@ -246,14 +251,15 @@ application, or when the dependency graph contains a cycle. The error
 is surfaced by the configuration loader before any application is
 supervised.
 
-If a dependency reaches `crashed` instead of `up`, its dependents
-remain in `down`. The application status derivation already covers
-this case: any service `crashed` makes the application `crashed`.
+If a dependency reaches `crashed` instead of `up`, its dependents go
+from `waiting` back to `down`. The application status derivation
+already covers this case: any service `crashed` makes the application
+`crashed`.
 
 The 60-second readiness timeout begins when a service enters
-`starting`. Time spent waiting for dependencies in `down` does not
-count against this budget — a slow dependency cannot cause its
-dependents to time out before they have a chance to run.
+`starting`. Time spent in `waiting` does not count against this
+budget — a slow dependency cannot cause its dependents to time out
+before they have a chance to run.
 
 A service's environment is also seeded with the union of `exports`
 from every service in its transitive `depends_on` closure before its
