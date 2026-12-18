@@ -12,6 +12,7 @@ config :bates,
   config_path: "test/fixtures/nonexistent.toml",
   poll_interval: 50,
   readiness_timeout: 2_000,
+  stop_grace_period: 1,
   skip_prereq_check: true
 
 config :logger, level: :warning

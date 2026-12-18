@@ -13,6 +13,8 @@ defmodule Bates.App do
                        :readiness_timeout,
                        60_000
                      )
+  # Seconds a service gets to exit after SIGTERM before erlexec sends SIGKILL.
+  @stop_grace_period Application.compile_env(:bates, :stop_grace_period, 10)
 
   # Public API
 
@@ -521,7 +523,15 @@ defmodule Bates.App do
 
     # A service may be a wrapper that spawns the real server, so run it in
     # its own process group and stop the whole group with it.
-    opts = [:stdout, :stderr, :kill_group, group: 0, cd: root, env: env]
+    opts = [
+      :stdout,
+      :stderr,
+      :kill_group,
+      group: 0,
+      kill_timeout: @stop_grace_period,
+      cd: root,
+      env: env
+    ]
 
     case :exec.run_link(command, opts) do
       {:ok, pid, os_pid} ->
@@ -580,14 +590,13 @@ defmodule Bates.App do
 
   defp stop_service(state, service_name, service_state) do
     pid = service_state.pid
-    :exec.kill(pid, :sigkill)
-
     ref = Process.monitor(pid)
+    :exec.stop(pid)
 
     receive do
       {:DOWN, ^ref, :process, ^pid, _reason} -> :ok
     after
-      5_000 -> :ok
+      (@stop_grace_period + 5) * 1_000 -> :ok
     end
 
     revert_caddy_route(service_state.config.hostname)
