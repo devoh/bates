@@ -196,10 +196,11 @@ defmodule Bates.Addons.PostgresqlIntegrationTest do
   # postgres command works when exec switches to the temp root (where
   # asdf shims would otherwise fail to find a `.tool-versions`).
   defp resolve_binary!(name) do
-    case System.cmd("asdf", ["which", name], stderr_to_stdout: true) do
-      {output, 0} ->
-        String.trim(output)
-
+    with asdf when is_binary(asdf) <- System.find_executable("asdf"),
+         {output, 0} <-
+           System.cmd(asdf, ["which", name], stderr_to_stdout: true) do
+      String.trim(output)
+    else
       _ ->
         case System.find_executable(name) do
           nil -> flunk("#{name} not on PATH; required for integration test")
