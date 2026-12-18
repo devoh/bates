@@ -345,6 +345,26 @@ defmodule BatesWeb.DashboardLiveTest do
                ~r/phx-value-service="worker"[^>]*disabled[^>]*>Stop/
     end
 
+    test "a waiting service shows as waiting and can only be stopped",
+         %{conn: conn} do
+      # Web never opens its port, so the worker waits on it.
+      {name, root, [web, worker]} = multi_service_chain_config()
+      config = {name, root, [web, %{worker | depends_on: ["web"]}]}
+      start_supervised!({App, config})
+      :ok = App.up("myapp")
+
+      {:ok, _live, html} = live(conn, "/")
+
+      assert html =~ "bates-state--waiting"
+      assert html =~ "waiting…"
+
+      assert html =~
+               ~r/phx-value-service="worker"[^>]*disabled[^>]*>Start/
+
+      refute html =~
+               ~r/phx-value-service="worker"[^>]*disabled[^>]*>Stop/
+    end
+
     test "Stop button is disabled for a down service", %{conn: conn} do
       config = multi_service_chain_config()
       start_supervised!({App, config})

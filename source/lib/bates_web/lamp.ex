@@ -11,6 +11,7 @@ defmodule BatesWeb.Lamp do
   def state("up"), do: "running"
   def state("down"), do: "stopped"
   def state("starting"), do: "starting"
+  def state("waiting"), do: "waiting"
   def state("partial"), do: "partial"
   def state("crashed"), do: "error"
   def state(_), do: "stopped"
