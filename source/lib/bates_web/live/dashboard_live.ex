@@ -268,7 +268,10 @@ defmodule BatesWeb.DashboardLive do
       assigns
       |> assign(:lamp, lamp)
       |> assign(:dim, assigns.svc.status in ["down", "crashed"])
-      |> assign(:start_disabled, assigns.svc.status in ["up", "starting"])
+      |> assign(
+        :start_disabled,
+        assigns.svc.status in ["up", "starting", "waiting"]
+      )
       |> assign(:stop_disabled, assigns.svc.status == "down")
 
     ~H"""
@@ -283,7 +286,7 @@ defmodule BatesWeb.DashboardLive do
       <div class="bates-services__cell">
         <span class={"bates-services__status bates-state--#{@lamp}"}>
           <Lamp.lamp state={@lamp} />
-          {@svc.status}{if @svc.status == "starting", do: "…", else: ""}
+          {@svc.status}{if @svc.status in ["starting", "waiting"], do: "…", else: ""}
         </span>
       </div>
       <div class={"bates-services__cell" <> if(@dim, do: " bates-services__cell--dim", else: "")}>

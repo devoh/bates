@@ -400,11 +400,13 @@ body.bates-page {
 
 /* ============================================================
    Status states — single source of truth
-   States: running | partial | starting | stopped | error | neutral
+   States: running | partial | starting | waiting | stopped | error |
+   neutral
    ============================================================ */
 .bates-state--running  { --state-color: var(--success); }
 .bates-state--partial  { --state-color: var(--brass-aged); }
 .bates-state--starting { --state-color: var(--brass-aged); }
+.bates-state--waiting  { --state-color: var(--brass-aged); }
 .bates-state--stopped  { --state-color: var(--fg-muted); }
 .bates-state--error    { --state-color: var(--error); }
 .bates-state--neutral  { --state-color: var(--fg); }

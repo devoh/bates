@@ -27,8 +27,10 @@ For each application:
 
 Multi-service applications show nested service rows beneath the
 application row. Each service row shows the service name, hostname (if
-routable), status, and port. Single-service apps show only the
-application row with no nesting.
+routable), status, and port. A service blocked on its dependencies
+shows `waiting`, so it reads differently from one that isn't starting
+at all. Single-service apps show only the application row with no
+nesting.
 
 ### Controls
 
@@ -48,7 +50,8 @@ and **Stop** buttons on each service row. Single-service applications
 do not render per-service controls (the application-level controls
 already cover the same operations). The per-service buttons reflect
 the service's current state: Start is disabled when the service is
-`up` or `starting`; Stop is disabled when the service is `down`.
+`up`, `starting`, or `waiting`; Stop is disabled when the service is
+`down`.
 
 Per-service stop cascades through the service's dependents (every
 service that transitively `depends_on` the target stops too, in
