@@ -1372,6 +1372,70 @@ defmodule Bates.AppTest do
       assert {:error, :unknown_service} =
                App.up("testapp", "does_not_exist")
     end
+
+    @tag :tmp_dir
+    test "down/2 sends SIGTERM so the service can exit cleanly",
+         %{tmp_dir: tmp_dir} do
+      ready = Path.join(tmp_dir, "ready")
+      marker = Path.join(tmp_dir, "stopped")
+
+      script =
+        write_script(tmp_dir, """
+        trap 'echo clean > #{marker}; exit 0' TERM
+        touch #{ready}
+        while true; do sleep 0.1; done
+        """)
+
+      start_supervised!({App, script_config(script)})
+      :ok = App.up("testapp")
+      assert_eventually(fn -> File.exists?(ready) end)
+
+      {:ok, []} = App.down("testapp", "worker")
+
+      assert File.read!(marker) == "clean\n"
+      assert App.service_status("testapp", "worker") == "down"
+      refute_receive {:status, "crashed", _}, 200
+    end
+
+    @tag :tmp_dir
+    test "down/2 kills a service that ignores SIGTERM after the grace period",
+         %{tmp_dir: tmp_dir} do
+      pid_file = Path.join(tmp_dir, "pid")
+
+      script =
+        write_script(tmp_dir, """
+        trap '' TERM
+        echo $$ > #{pid_file}
+        while true; do sleep 0.1; done
+        """)
+
+      start_supervised!({App, script_config(script)})
+      :ok = App.up("testapp")
+      assert_eventually(fn -> File.exists?(pid_file) end)
+
+      {elapsed, {:ok, []}} =
+        :timer.tc(fn -> App.down("testapp", "worker") end, :millisecond)
+
+      # The test grace period is one second.
+      assert elapsed >= 1_000
+      os_pid = pid_file |> File.read!() |> String.trim()
+
+      assert {_, 1} =
+               System.cmd("kill", ["-0", os_pid], stderr_to_stdout: true)
+
+      assert App.service_status("testapp", "worker") == "down"
+    end
+
+    defp write_script(dir, body) do
+      path = Path.join(dir, "service.sh")
+      File.write!(path, body)
+      path
+    end
+
+    defp script_config(script) do
+      {"testapp", ".",
+       [%Service{name: "worker", command: "sh #{script}", port: nil}]}
+    end
   end
 
   describe "user environment" do
