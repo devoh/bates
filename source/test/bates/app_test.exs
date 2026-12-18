@@ -354,6 +354,17 @@ defmodule Bates.AppTest do
       await_service("web", "up")
     end
 
+    test "starts a dependent whose portless dependency sorts after it" do
+      start_startup_app([
+        {"a", "sleep 999", ["z"], []},
+        {"z", "sleep 999", [], []}
+      ])
+
+      :ok = App.up("startup")
+
+      assert App.service_status("startup", "a") == "up"
+    end
+
     test "doesn't restart a service stopped while others are starting" do
       start_startup_app([
         {"web", @server, [], ["port"]},

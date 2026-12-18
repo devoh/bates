@@ -468,8 +468,14 @@ defmodule Bates.App do
     %{state | pending: MapSet.difference(state.pending, blocked)}
   end
 
+  # Dependencies go first, so a portless one that's up as soon as it
+  # spawns lets its dependents start in the same pass.
   defp start_eligible(state) do
-    Enum.reduce(state.pending, state, fn service_name, acc ->
+    state.graph
+    |> DependencyGraph.stop_order()
+    |> Enum.reverse()
+    |> Enum.filter(&MapSet.member?(state.pending, &1))
+    |> Enum.reduce(state, fn service_name, acc ->
       service_state = Map.fetch!(acc.services, service_name)
 
       if eligible_to_start?(service_state, acc) do
