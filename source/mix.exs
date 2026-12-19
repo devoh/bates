@@ -44,7 +44,6 @@ defmodule Bates.MixProject do
   defp releases do
     [
       batesd: [
-        version: "0.1.0",
         applications: [bates: :permanent],
         include_executables_for: [:unix],
         # `mix release` generates `bin/batesd` as a multi-subcommand
