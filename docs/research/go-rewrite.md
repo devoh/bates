@@ -5,6 +5,8 @@ written.
 
 **Date:** 2026-08-22
 
+**Revised:** 2026-12-19. Findings checked against commit `30362a7`.
+
 **Question asked:** Should Bates be rewritten to make it easier to
 distribute and install — no Erlang VM, no convoluted launch commands?
 Is Go the right pick?
@@ -17,12 +19,12 @@ processes Bates exists to spawn.
 
 ## Codebase Inventory
 
-Measured on 2026-08-22 at commit `1666890`.
+Measured on 2026-12-19 at commit `30362a7`.
 
 | Area | Files | Lines |
 |------|-------|-------|
-| `source/lib/` | 42 `.ex` + 2 `.heex` | 4,718 |
-| `source/test/` | 30 `.exs` (+3 support `.ex`) | 5,397 |
+| `source/lib/` | 49 `.ex` + 2 `.heex` | 5,245 |
+| `source/test/` | 37 `.exs` (+4 support `.ex`) | 6,863 |
 
 Runtime dependencies today:
 
@@ -47,10 +49,11 @@ by default. Nobody installing Bates needs Erlang. What they need is a
 tarball or a Homebrew bottle, and `README.md` currently tells them to
 run `mix deps.get && mix release` instead. That's a packaging gap.
 
-**"Convoluted launch commands" is self-inflicted.** The wrapper hack at
-`source/mix.exs:65` exists because the release launcher wants a
-subcommand. It's about 40 lines of shell, written once, never touched
-again. Ugly, but not worth 10k lines of rewrite.
+**"Convoluted launch commands" is self-inflicted.** The wrapper that
+`install_launcher/1` writes in `source/mix.exs` exists because the
+release launcher wants a subcommand. It's about 50 lines of shell, and
+its only change since it was written is the check for an
+already-running daemon. Ugly, but not worth 12k lines of rewrite.
 
 **Single-binary-ness doesn't survive contact with reality.** A Go
 `bates` still needs `brew install caddy`, `/etc/resolver/test`, and
@@ -64,20 +67,20 @@ gets embedded, which is the whole point below.
 `net/http/httputil.ReverseProxy` + `certmagic`, Caddy's TLS and local-CA
 package) runs the proxy in-process. That deletes:
 
-- `source/lib/bates/caddy.ex` — 338 lines of JSON config generation, an
+- `source/lib/bates/caddy.ex` — 358 lines of JSON config generation, an
   admin-API HTTP client, crash detection, and route re-registration.
 - The `caddy` prerequisite check in `prerequisites.ex` and the
   `brew install caddy` setup step.
 - The entire "Caddy died, restart it, re-`PATCH` every route" failure
-  class (`caddy.ex:77` onward).
+  class (the `:DOWN` handler in `caddy.ex`).
 
 Route updates become a mutex and a map lookup instead of
 `PATCH http://localhost:2019/id/route:foo.test`. This is the largest
 simplification available to this codebase, and it's only available in
 Go.
 
-**2. The BEAM leaks into child environments.** See `scrub_path/0` at
-`source/lib/bates/app.ex:896`. The release launcher prepends its own
+**2. The BEAM leaks into child environments.** See `scrub_path/0` in
+`source/lib/bates/app.ex`. The release launcher prepends its own
 `erts-*/bin` and `bin` to `$PATH`; children inherit it; a user's
 `mix phx.server` then resolves `erl` to Bates's release `erl` and dies
 looking for `start.boot`. It's patched. The next leak will need
@@ -93,18 +96,19 @@ cross-arch binaries. Go's `os/exec` covers what Bates uses it for.
 
 Be honest about this before committing.
 
-- **LiveView.** `dashboard_live.ex` is 332 lines and gets real-time
+- **LiveView.** `dashboard_live.ex` is 320 lines and gets real-time
   updates with zero JavaScript. In Go that's SSE or WebSocket plumbing,
   `html/template`, and probably htmx. Roughly 250–400 lines newly owned.
   This is the one place the rewrite is strictly worse per feature.
-- **Supervision semantics.** `DynamicSupervisor` + `Registry` +
-  `restart: :transient` is ~70 lines in `process_supervisor.ex`. In Go
-  it's a struct, a mutex, a map, and a hand-rolled restart policy.
-- **`:digraph_utils.topsort`** for dependency ordering becomes ~40 lines
-  of Kahn's algorithm.
-- **Remote console.** `bin/batesd remote` into a live daemon is a
-  genuinely good debugging tool with no Go equivalent.
-- **5,397 lines of tests.** They don't port. They do make excellent
+- **Supervision semantics.** `DynamicSupervisor` + `Registry` in
+  `process_supervisor.ex` (~80 lines), plus `restart: :transient` on
+  `Bates.App`. In Go it's a struct, a mutex, a map, and a hand-rolled
+  restart policy.
+- **Remote console.** `bin/batesd-orig remote` into a live daemon is a
+  genuinely good debugging tool with no Go equivalent. (The `batesd`
+  wrapper only starts the daemon, so the release's own launcher is the
+  way in.)
+- **6,863 lines of tests.** They don't port. They do make excellent
   conformance specs.
 
 ## Alternative Considered: Burrito
@@ -159,9 +163,11 @@ relative to `source/`.
 
 ### Configuration
 
-**`lib/bates/config.ex` (406)** — TOML parsing and the application
-model. Carries the validation passes: unknown middleware names, cyclic
-`depends_on` (via `:digraph`), malformed environment substitution.
+**`lib/bates/config.ex` (476)** — TOML parsing and the application
+model. Carries the validation passes: unknown middleware, addon, and
+dependency names; addon collisions and duplicates; invalid ports;
+cyclic `depends_on` (via `:digraph`); malformed environment
+substitution.
 `find_by_path/2` resolves a cwd to an application by longest matching
 root. Default config path is `~/.config/bates/config.toml`.
 
@@ -174,64 +180,75 @@ Go: `pelletier/go-toml/v2` or `BurntSushi/toml`.
 Config shorthand worth preserving: a single-service app gets
 `hostname = "<name>.test"` implicitly; multi-service apps set
 `hostname = true` per service to mean the same thing
-(`config.ex:254`).
+(`resolve_hostname/2`). Any service with a hostname also gets the
+`port` and `hostname` middleware appended (`merge_middleware/3`), so
+users never list them.
 
-**`lib/bates/environment.ex` (115)** — user environment substitution.
-Recognizes `$NAME`, `${NAME}`, and `$$` as a literal `$`. Unknown
-references raise. Merge semantics are `Map.put_new` — existing keys
-win. Pure, well tested, mechanical to port.
+**`lib/bates/environment.ex` (122)** — user environment substitution.
+Recognizes `$NAME`, `${NAME}`, and `$$` as a literal `$`. References
+resolve against the environment middleware built, then against the
+daemon's own environment with the scrubbed `PATH`. Unknown references
+raise. The user's values win on conflict. Pure, well tested, mechanical
+to port.
 
-**`lib/bates/port_number.ex` (7)** — listen on port 0, read the
+**`lib/bates/port_number.ex` (8)** — listen on port 0, read the
 assigned port, close. Inherently racy (TOCTOU between close and the
 child's bind); same in Go, no need to improve it during the port.
 
 ### Process Management
 
-**`lib/bates/app.ex` (977)** — the heart. One `GenServer` per
+**`lib/bates/app.ex` (1,061)** — the heart. One `GenServer` per
 application, holding a per-service state map: `config`,
 `assigned_port`, `pid`, `ready`, `started_at`, `exit_status`,
-`exports`, `log_buffer`, `closure`.
+`exports`, `log_buffer`, `log_count`. At the application level it also
+holds the dependency graph, the services waiting on dependencies, and
+the paused flag.
 
 Behaviors to preserve:
 
-- **Dependency-ordered start** — `:digraph_utils.reachable/2` for the
-  closure, `topsort/1` for order (`app.ex:841`). A service is eligible
-  to start only when every `depends_on` service reports `up`
-  (`app.ex:484`).
-- **Readiness** — TCP connect to `127.0.0.1:<port>` every 200 ms
-  (`@poll_interval`), timing out at 60 s (`@readiness_timeout`).
-  Services with no assigned port are marked ready immediately.
-- **Status derivation** — `down`, `starting`, `up`, `crashed`, plus
-  `partial` at the application level.
+- **Dependency-ordered start** — `Bates.DependencyGraph` (80 lines of
+  plain maps, no `:digraph`) answers the closure and ordering
+  questions, so it ports directly. A service is eligible to start only
+  when every `depends_on` service reports `up`; until then it's
+  `waiting`.
+- **Readiness** — TCP connect to `127.0.0.1:<port>`, falling back to
+  `[::1]:<port>`, every 200 ms (`@poll_interval`), timing out at 60 s
+  (`@readiness_timeout`). Services with no assigned port are marked
+  ready immediately.
+- **Status derivation** — `down`, `waiting`, `starting`, `up`,
+  `crashed`, plus `partial` at the application level.
 - **Exports** — a service's middleware can emit exports (e.g. the
   PostgreSQL addon emits `PGHOST`/`PGPORT`) which are merged into
   dependents' environments in topological order (`seed_environment/2`).
   `exports_settled` and `addons_settled` are broadcast once the set
   stops changing.
 - **Log buffer** — an `:queue` capped at 1,000 lines per service
-  (`@max_log_lines`), in memory only, dropped on restart. Drained into
+  (`@max_log_lines`), in memory only, cleared when the service
+  starts. Drained into
   the crash message when a service dies abnormally.
 - **`BATES_APP`** is injected into every child's environment so
   `bates env` invoked from inside a Bates-started process
   short-circuits instead of recursing into the daemon and deadlocking
-  against the in-flight start (`app.ex:884`).
+  against the in-flight start.
 
-**`lib/bates/process_invocation.ex` (19)** — compiles prologue lines
+**`lib/bates/process_invocation.ex` (24)** — compiles prologue lines
 and the command into a single shell string: `prologue; ...; exec
-<command>`. This is why middleware can do `source ...` and
+<command>`. It also carries the service's exports and optional stop
+signal. This is why middleware can do `source ...` and
 `eval "$(direnv export bash)"` — everything runs in one shell.
 
-**`lib/bates/process_supervisor.ex` (72)** — `DynamicSupervisor` plus a
+**`lib/bates/process_supervisor.ex` (79)** — `DynamicSupervisor` plus a
 `Registry` keyed by app name. `hostname_lookup/0` builds the
 hostname → `{app, service}` map used by the redirect plug.
 
-**Process spawning** — `:exec.run_link(command, [:stdout, :stderr, cd:
-root, env: env])` at `app.ex:513`. Stop is `:exec.kill(pid, :sigkill)`
-plus a monitor with a 5 s wait (`app.ex:568`).
+**Process spawning** — `:exec.run_link/2` in `start_service/3`, with
+`:kill_group`, `group: 0` (a process group of its own),
+`kill_timeout`, `cd: root`, and `env`. Stop is `:exec.stop/1` plus a
+monitor that waits the grace period plus 5 s.
 
 ### Routing
 
-**`lib/bates/caddy.ex` (338)** — the module that disappears if Caddy is
+**`lib/bates/caddy.ex` (358)** — the module that disappears if Caddy is
 embedded. Current mechanics, for reference during the spike:
 
 - Started as `caddy run --config -` with generated JSON piped to stdin;
@@ -241,6 +258,8 @@ embedded. Current mechanics, for reference during the spike:
 - Listens on `:443` and `:80`. `tls_connection_policies` sets
   `default_sni` to `bates.test`. TLS automation uses the `internal`
   issuer.
+- Upstreams dial `localhost:<port>`, not `127.0.0.1`, so services that
+  bind only the IPv6 loopback (such as Vite) are reachable.
 - Three route kinds: one per routable service, one for `bates.test`,
   and a `*.test` catch-all. All start pointed at the control interface.
 - **The loading-page mechanism:** a route for a *running* app points at
@@ -273,6 +292,7 @@ POST /processes/:name/restart
 POST /processes/:name/env
 POST /processes/:app/services/:service/start
 POST /processes/:app/services/:service/stop
+GET  /processes/:app/services/:service/logs
 GET  /loading/:app_name/:service_name
 GET  /                       (DashboardLive)
 GET  /*path                  (FallbackController)
@@ -292,7 +312,7 @@ The on-demand start flow, end to end:
    ready). Anything else → a blocking request that waits on PubSub.
    `App.up/1` fires on both paths.
 
-**Paused state:** `bates down <app>` marks the app paused so a stray
+**Paused state:** any user-initiated stop marks the app paused so a stray
 request doesn't immediately restart it. Paused apps render `PausedLive`
 to browsers and return 503 JSON to everything else; `?resume=true`
 overrides.
@@ -302,9 +322,10 @@ dashboard subscribes per app; the loading page subscribes to both.
 
 ### CLI
 
-`bates setup | status | up [name] | down [name] | restart [name] |
-env [name]`. When `name` is omitted it's resolved from cwd via
-`/apps/resolve`.
+`bates setup | status | up [target] | down [target] | restart [name] |
+env [name] | logs [target] [--lines N] | info [name]`, where a target
+is `<app>` or `<app>:<service>`. When it's omitted, the application is
+resolved from cwd via `/apps/resolve`.
 
 `lib/bates/cli/client.ex` talks HTTPS to `https://bates.test` using the
 system trust store (`:public_key.cacerts_get()`), with a 65 s timeout
@@ -343,7 +364,7 @@ Postgres treats `SIGTERM` as a smart shutdown that waits for idle
 clients. Go gets none of this for free: signal `-pgid`, start the timer,
 escalate, and carry the per-service stop signal over.
 
-**`$HOME` under sudo.** `config.ex:28` documents using
+**`$HOME` under sudo.** `path/0` in `config.ex` documents using
 `System.user_home!/0` specifically so the config path resolves under
 `sudo`. Go's `os.UserHomeDir()` just reads `$HOME` and will resolve to
 the wrong place. Use `os/user` and honor `SUDO_USER`.
@@ -353,10 +374,11 @@ the wrong place. Use `os/user` and honor `SUDO_USER`.
 `register/2` and `unregister/1`. Replace that compile-time seam with an
 injected registry value in Go — don't reach for build tags.
 
-**Middleware validation coupling.** Any service with a `hostname` must
-list `"port"` in its middleware, or `build_invocation/3` raises
-(`app.ex:862`). It's a runtime raise on start, not a config-load
-validation. Consider promoting it to config validation.
+**Implicit middleware.** Config appends `port` and `hostname` to the
+middleware of every service with a hostname, so a user can't leave them
+out. `App` still raises on start if a routable service lacks `port`
+(`validate_routable_middleware!/1`), but configuration never produces
+one. Port the implicit append; the raise only guards against a bug.
 
 **`scrub_path/0` should be deleted, not ported.** It exists solely to
 undo the BEAM's own `$PATH` contamination.
@@ -420,10 +442,8 @@ Record the outcome in `docs/research/`.
 
 Not part of this evaluation, flagged rather than fixed:
 
-- `erl_crash.dump` (3.3 MB) sits untracked in the repo root.
-- `.bates/` and `source/.bates/` contain PostgreSQL data directories
-  from running Bates against its own checkout. Untracked but not
-  gitignored.
-- `scrub-env.diff` and `execution.log` are untracked leftovers.
+- `erl_crash.dump` sits untracked in the repo root.
+- `scrub-env.diff` is an untracked, unapplied patch that would also
+  unset the release's `RELEASE_*` variables in child environments.
 - `source/test/bates_web/live/.dashboard_live_test.exs.swp` is a
   stray Vim swap file.
