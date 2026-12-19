@@ -334,9 +334,14 @@ every Bates command runs through a shell wrapper. Set
 most likely source of "the app is down but port 3000 is still bound"
 bugs.
 
-**Graceful shutdown doesn't exist today.** `stop_service/3` sends
-`SIGKILL` directly, with no `SIGTERM` grace period. Rails and Postgres
-both deserve better. Fix it during the port rather than reproducing it.
+**Graceful shutdown is erlexec's, not Bates's.** Stopping a service
+calls `:exec.stop/1`, which sends `SIGTERM` to the process group and
+escalates to `SIGKILL` after a 10-second grace period. A middleware can
+set `stop_signal` on the invocation to send something else to the
+service process instead; the PostgreSQL addon uses `INT`, because
+Postgres treats `SIGTERM` as a smart shutdown that waits for idle
+clients. Go gets none of this for free: signal `-pgid`, start the timer,
+escalate, and carry the per-service stop signal over.
 
 **`$HOME` under sudo.** `config.ex:28` documents using
 `System.user_home!/0` specifically so the config path resolves under
