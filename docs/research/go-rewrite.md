@@ -1,7 +1,7 @@
 # Rewrite Evaluation: Elixir → Go
 
 **Status:** Research and recommendation. Not a decision. No code has been
-written and no plan has been created.
+written.
 
 **Date:** 2026-08-22
 
@@ -123,11 +123,12 @@ complaint.
 
 Go, staged. Don't big-bang it.
 
-1. **Port the CLI first.** `specs/cli.md` exists, the CLI is ~600 lines
-   across `source/lib/bates/cli/*.ex`, and it only speaks JSON over HTTP
-   to the daemon. The daemon stays untouched.
-   *Verify:* the Go `bates` passes the same behaviors the Elixir
-   `cli_test.exs` suite covers, against the running Elixir daemon.
+1. **Port the CLI first.** `docs/specs/cli.md` exists, the CLI is ~900
+   lines across `source/lib/bates/cli.ex` and `source/lib/bates/cli/`,
+   and it only speaks JSON over HTTP to the daemon. The daemon stays
+   untouched.
+   *Verify:* the Go `bates` passes the same behaviors the Elixir CLI
+   tests cover, against the running Elixir daemon.
 2. **Spike embedded Caddy.** Half a day. See the checklist below.
    *Verify:* an in-process proxy serves `https://spike.test` with a
    trusted internal-CA cert and a route mutated at runtime.
@@ -142,8 +143,8 @@ If step 2 fails — Caddy can't be embedded cleanly — the proxy stays an
 external child process and the case for the rewrite weakens
 considerably. Reassess there rather than pushing through.
 
-The specs, plans, and proposals in `specs/` and `workflow/` are
-language-agnostic and survive intact. That's what makes this
+The specs in `docs/specs/` and most of the decision records in
+`docs/adr/` are language-agnostic and survive intact. That's what makes this
 affordable at all.
 
 **One question that changes the answer:** is Bates for you, or are you
@@ -250,7 +251,7 @@ embedded. Current mechanics, for reference during the spike:
 - On Caddy crash, restart with fresh config and re-register routes for
   every running app.
 
-DNS is deliberately out of scope. `specs/routing.md` states it plainly:
+DNS is deliberately out of scope. `docs/specs/routing.md` states it plainly:
 `/etc/resolver/test` contains `nameserver 127.0.0.1`, and there is no
 custom DNS server. Note this contradicts `CLAUDE.md`, which describes
 "hooking into DNS resolution to automatically spin up applications on
@@ -357,19 +358,22 @@ undo the BEAM's own `$PATH` contamination.
 
 ## Assets to Reuse
 
-- **`source/test/fixtures/*.toml`** — 22 config fixtures covering
+- **`source/test/fixtures/*.toml`** — 29 config fixtures covering
   addons (short form, table form, collisions, duplicates, unknown),
   cyclic dependencies, self-loops, malformed environment values,
   invalid ports, and multi-service shapes. Language-agnostic. Copy them
   verbatim into the Go test corpus.
-- **`specs/`** — `system-overview.md`, `process-management.md`,
+- **`docs/specs/`** — `system-overview.md`, `process-management.md`,
   `routing.md`, `control-interface.md`, `cli.md`. These describe
   behavior, not implementation, and remain correct through the rewrite.
-- **`workflow/proposals/accepted/`** — eleven decision records
-  explaining why the current design is what it is. Read before
-  "simplifying" anything.
-- **`research/`** — `local-dev-servers.md`, `procfile-managers.md`,
-  `reverse-proxy.md`.
+- **`docs/adr/`** — decision records explaining why the current design
+  is what it is. Read before "simplifying" anything. ADRs 0003 and 0005
+  (erlexec and the Mix release) are BEAM-specific, and the rewrite would
+  supersede them.
+- **`docs/research/`** — `local-dev-servers.md`, `procfile-managers.md`,
+  and `reverse-proxy.md` for background. `erlexec-env-merge.md` and
+  `exec-signal-handling.md` record process behavior the Go daemon must
+  reproduce.
 
 ## Spike Checklist (Step 2)
 
@@ -389,15 +393,16 @@ Timebox: half a day. Success means all five.
    does require. Caddy-the-binary handles this today; Caddy-the-library
    inherits the calling process's privileges.
 
-Record the outcome as an experiment under `experiments/`, per CDD.
+Record the outcome in `docs/research/`.
 
 ## Open Questions
 
 - Is Bates for personal use or for distribution? This determines
   whether the rewrite is worth doing at all.
 - Should the CLI ↔ daemon transport move to a Unix socket before the
-  daemon port? It's cheaper to change once, before there are two
-  implementations.
+  daemon port? [ADR 0006](../adr/0006-cli-is-a-thin-api-client.md)
+  records why it doesn't today. It's cheaper to change once, before
+  there are two implementations.
 - Is Linux support in scope? It changes the DNS story
   (`/etc/resolver/` is macOS-only; Linux needs `systemd-resolved` or
   dnsmasq) and is a real argument for doing the work now rather than
