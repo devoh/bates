@@ -4,11 +4,11 @@ Local multi-application development server.
 
 **Repo:** devoh/bates
 
-## Methodology
+## Conventions
 
-This repo follows [Context-Driven Development](docs/CDD.md). Every decision,
-conversation, and research finding is written down in the repo. Agents and
-humans navigate the same context.
+Keep `docs/specs/` in step with behavior: a change to what Bates does updates
+the spec in the same commit. Record a decision with real alternatives as an
+ADR in `docs/adr/`.
 
 Every user-facing change adds an entry to [`CHANGELOG.md`](CHANGELOG.md) in
 the same commit or pull request. See [Releasing](docs/playbook/releasing.md).
@@ -19,7 +19,6 @@ the same commit or pull request. See [Releasing](docs/playbook/releasing.md).
 source/          Elixir application (code, tests, config)
 docs/            External-facing content
   specs/         Domain specs (what the system is and why)
-  workflow/      Proposals, plans, and blueprints (CDD pipeline)
   playbook/      Coding conventions and code review checklist
   research/      Distilled external knowledge
   experiments/   Prototypes and POCs
