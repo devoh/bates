@@ -16,8 +16,15 @@ defmodule Bates.ProcessSupervisor do
     end
   end
 
+  # The registry drops an app's entry only after its process exits, so a
+  # stopped app can linger briefly; calling it then would exit the caller.
   def app_names do
-    Registry.select(Bates.ProcessRegistry, [{{:"$1", :_, :_}, [], [:"$1"]}])
+    entries =
+      Registry.select(Bates.ProcessRegistry, [
+        {{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}
+      ])
+
+    for {name, pid} <- entries, Process.alive?(pid), do: name
   end
 
   def app_pid(name) do
