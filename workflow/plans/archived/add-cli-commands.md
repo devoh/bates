@@ -6,7 +6,7 @@
 
 **Proposal:** [`workflow/proposals/accepted/2026-05-01-add-cli-commands.md`](../proposals/accepted/2026-05-01-add-cli-commands.md)
 
-**Origin:** [tylerhunt/bates#6](https://github.com/tylerhunt/bates/issues/6)
+**Origin:** [devoh/bates#6](https://github.com/devoh/bates/issues/6)
 
 ### Revision Log
 

@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-05-01
 **Author:** Tyler + Claude
-**Origin:** https://github.com/tylerhunt/bates/issues/6
+**Origin:** https://github.com/devoh/bates/issues/6
 **Synced:** 2026-05-01 (no comments on issue)
 **Refined:** 2026-05-01
 

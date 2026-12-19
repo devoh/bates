@@ -2,7 +2,7 @@
 
 Local multi-application development server.
 
-**Repo:** tylerhunt/bates
+**Repo:** devoh/bates
 
 ## Methodology
 
