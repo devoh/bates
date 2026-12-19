@@ -8,7 +8,7 @@ quirks when the key appears at both levels.
 
 ## Test
 
-Fixture (`raw/sample.toml`):
+Fixture:
 
 ```toml
 [myapp]
@@ -53,9 +53,3 @@ lists of binaries. The `worker` service (no `middleware` key) returns
 Phase 2 parsing can rely on `Map.get(options, "middleware", [])` at both
 levels yielding a list of strings ready to validate against the
 registry.
-
-## Artifacts
-
-- `explore.exs`
-- `raw/sample.toml`
-- `raw/output.txt`

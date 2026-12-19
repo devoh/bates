@@ -11,17 +11,16 @@ the spec in the same commit. Record a decision with real alternatives as an
 ADR in `docs/adr/`.
 
 Every user-facing change adds an entry to [`CHANGELOG.md`](CHANGELOG.md) in
-the same commit or pull request. See [Releasing](docs/playbook/releasing.md).
+the same commit or pull request. See [Releasing](docs/releasing.md).
 
 ## Repo Structure
 
 ```
 source/          Elixir application (code, tests, config)
-docs/            External-facing content
+docs/            Documentation
+  adr/           Architecture decision records
+  research/      External knowledge and library behavior
   specs/         Domain specs (what the system is and why)
-  playbook/      Coding conventions and code review checklist
-  research/      Distilled external knowledge
-  experiments/   Prototypes and POCs
 ```
 
 ## Additional Context

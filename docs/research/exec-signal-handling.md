@@ -32,8 +32,3 @@ in `init/1`, so this is handled.
 None. The plan's `prologue1; prologue2; exec <command>` shape, passed as a
 single `sh -c` to `:exec.run_link/2`, satisfies the "signals reach the
 service directly" acceptance criterion.
-
-## Artifacts
-
-- `explore.exs`
-- `raw/output.txt`

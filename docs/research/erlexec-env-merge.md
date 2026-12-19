@@ -20,8 +20,3 @@ The plan's approach — passing only middleware-set env vars (e.g. `PORT`)
 via erlexec's `env:` option, expecting prologue commands to inherit
 `PATH`/`HOME` — is correct. No need to splat `System.get_env()` into the
 env option.
-
-## Artifacts
-
-- `explore.exs`
-- `raw/output.txt`
