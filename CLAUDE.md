@@ -10,6 +10,9 @@ This repo follows [Context-Driven Development](CDD.md). Every decision,
 conversation, and research finding is written down in the repo. Agents and
 humans navigate the same context.
 
+Every user-facing change adds an entry to [`CHANGELOG.md`](CHANGELOG.md) in
+the same commit or pull request. See [Releasing](playbook/releasing.md).
+
 ## Repo Structure
 
 ```
